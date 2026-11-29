@@ -13,6 +13,12 @@
   writeText,
   runCommand,
   llvmPackages,
+  curl,
+  jq,
+  coreutils,
+  gawk,
+  gnused,
+  findutils,
   gpuTargets ? [ "gfx1201" ],
 }:
 let
@@ -98,6 +104,7 @@ stdenv.mkDerivation {
     ./patches/core-no-offload-compress.patch
     ./patches/xlmroberta.patch
     ./patches/inkling2loop.patch
+    ./patches/hf-model-file.patch
     ./patches/fleet-cold-metadata.patch
   ];
 
@@ -128,6 +135,20 @@ stdenv.mkDerivation {
     (lib.cmakeBool "RAD_HIP_VOPD_REPEATABLE" true)
     (lib.cmakeBool "RAD_BUILD_TESTS" false)
   ];
+
+  # `model: owner/name` runs this script, which needs these tools on a service's bare PATH.
+  postInstall = ''
+    sed -i '0,/^set -e$/s||set -e\nexport PATH=${
+      lib.makeBinPath [
+        curl
+        jq
+        coreutils
+        gawk
+        gnused
+        findutils
+      ]
+    }:$PATH|' $out/libexec/radiance/hfget.sh
+  '';
 
   meta = {
     description = "Inference server for AMD GPUs in C++ and HIP";

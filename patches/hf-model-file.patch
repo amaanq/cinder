@@ -1,0 +1,251 @@
+diff --git a/core/config.cpp b/core/config.cpp
+index 6b96e79861..915063c1d3 100644
+--- a/core/config.cpp
++++ b/core/config.cpp
+@@ -51,6 +51,8 @@
+                                         "$XDG_CACHE_HOME/radiance/hf, else ~/.cache/radiance/hf" },
+     { "--model-revision",     "REV",    "the hub revision -- a branch, tag, full commit sha or refs/pr/N --\n"
+                                         "a repo id is fetched at; default the repo's moving main branch" },
++    { "--model-file",         "FILE",   "the one file of a repo id to fetch and serve, a path inside the\n"
++                                        "repo; default the whole repo and its one top-level .rad" },
+     { "--radiance-home",      "DIRS",   "where kernels/, architectures/ and quantizers/ live; several\n"
+                                         "homes separated by ':' are searched in order, the first winning" },
+     { "--kernels",            "LIST",   "the kernel libraries to use, separated by ',' or ':', first wins; unnamed ones are not loaded. Default: every library found" },
+@@ -600,6 +602,7 @@ int config_parse(int argc, char** argv, Config* c) {
+         else if (S("--model"))                 { if (!(v = need(i))) return RAD_E_INVAL; c->model = v; }
+         else if (S("--download-dir"))          { if (!(v = need(i))) return RAD_E_INVAL; c->download_dir = v; }
+         else if (S("--model-revision"))        { if (!(v = need(i))) return RAD_E_INVAL; c->model_revision = v; }
++        else if (S("--model-file"))            { if (!(v = need(i))) return RAD_E_INVAL; c->model_file = v; }
+         else if (S("--radiance-home"))         { if (!(v = need(i))) return RAD_E_INVAL; c->radiance_home = v; }
+         else if (S("--kernels"))               { if (!(v = need(i))) return RAD_E_INVAL; c->kernel_hierarchy = rad_split_kernel_list(v); }
+         else if (S("--tp"))                    { if (!num(1, INT32_MAX, &c->tp)) return RAD_E_INVAL; }
+@@ -1464,6 +1467,7 @@ std::string joined(const std::map<std::string, std::string>& m, const char* sep)
+     { "--model",              [](const Config& c) { return c.model; } },
+     { "--download-dir",       [](const Config& c) { return or_none(c.download_dir, "the XDG cache (~/.cache/radiance/hf)"); } },
+     { "--model-revision",     [](const Config& c) { return or_none(c.model_revision, "the repo's main branch"); } },
++    { "--model-file",         [](const Config& c) { return or_none(c.model_file, "the whole repo"); } },
+     { "--radiance-home",      [](const Config& c) { return c.radiance_home; } },
+     { "--kernels",            [](const Config& c) {
+           std::string s;
+diff --git a/core/hf_model.cpp b/core/hf_model.cpp
+index 5f3d5f0a99..a54a0d002e 100644
+--- a/core/hf_model.cpp
++++ b/core/hf_model.cpp
+@@ -52,17 +52,17 @@ std::string hfget_path() {
+ }
+ 
+ /* The script's exit status, or -1 when it could not be run. `rev` empty leaves the script's own
+- * default: the repo's moving default branch. */
++ * default: the repo's moving default branch. `file` empty fetches the whole repo. */
+ int run_hfget(const std::string& script, const std::string& repo, const std::string& dest,
+-              const std::string& rev) {
++              const std::string& rev, const std::string& file) {
+     const pid_t pid = fork();
+     if (pid < 0) {
+         RAD_ERR("hfget: fork: %s", std::strerror(errno));
+         return -1;
+     }
+     if (pid == 0) {
+-        const char* argv[] = { "sh", script.c_str(), repo.c_str(), dest.c_str(),
+-                               rev.empty() ? nullptr : rev.c_str(), nullptr };
++        const char* argv[] = { "sh", script.c_str(), repo.c_str(), dest.c_str(), rev.c_str(),
++                               file.empty() ? nullptr : file.c_str(), nullptr };
+         execv("/bin/sh", const_cast<char* const*>(argv));
+         std::fprintf(stderr, "hfget: /bin/sh: %s\n", std::strerror(errno));
+         _exit(127);
+@@ -73,6 +73,33 @@ int run_hfget(const std::string& script, const std::string& repo, const std::str
+     return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+ }
+ 
++/* A --model-file that stays inside the repo: relative, no empty, `.` or `..` segment. */
++bool repo_file(const std::string& f) {
++    if (f.empty() || f.front() == '/' || f.back() == '/') return false;
++    for (size_t at = 0; at <= f.size();) {
++        size_t end = f.find('/', at);
++        if (end == std::string::npos) end = f.size();
++        const std::string seg = f.substr(at, end - at);
++        if (seg.empty() || seg == "." || seg == "..") return false;
++        at = end + 1;
++    }
++    return true;
++}
++
++/* Does a complete fetch's manifest record `file`? Its lines are "<key>\t<path>". */
++bool manifest_has(const std::string& manifest, const std::string& file) {
++    FILE* f = std::fopen(manifest.c_str(), "r");
++    if (!f) return false;
++    char line[8192];
++    bool found = false;
++    while (!found && std::fgets(line, sizeof line, f)) {
++        const char* tab = std::strchr(line, '\t');
++        found = tab && std::string(tab + 1) == file + "\n";
++    }
++    std::fclose(f);
++    return found;
++}
++
+ }  /* namespace */
+ 
+ bool hf_repo_id(const std::string& s) {
+@@ -117,8 +144,17 @@ std::string hf_served_path(const std::string& dir, std::string* why) {
+ }
+ 
+ bool resolve_hf_model(Config& c) {
+-    if (!hf_repo_id(c.model)) return true;
++    if (!hf_repo_id(c.model)) {
++        if (c.model_file.empty()) return true;
++        RAD_ERR("--model-file %s names a file of a Hugging Face repo, but --model %s is not a "
++                "repo id", c.model_file.c_str(), c.model.c_str());
++        return false;
++    }
+     const std::string repo = c.model;
++    if (!c.model_file.empty() && !repo_file(c.model_file)) {
++        RAD_ERR("--model-file %s: not a path inside the repo", c.model_file.c_str());
++        return false;
++    }
+     const std::string root = c.download_dir.empty() ? hf_default_download_dir() : c.download_dir;
+     if (root.empty()) {
+         RAD_ERR("--model %s: no download directory -- neither XDG_CACHE_HOME nor HOME is set; "
+@@ -127,7 +163,9 @@ bool resolve_hf_model(Config& c) {
+     }
+     const std::string dest = root + "/" + repo;
+     std::error_code ec;
+-    const bool cached = fs::is_regular_file(dest + "/.hfget-manifest", ec);
++    const std::string manifest = dest + "/.hfget-manifest";
++    const bool cached = c.model_file.empty() ? fs::is_regular_file(manifest, ec)
++                                             : manifest_has(manifest, c.model_file);
+ 
+     const std::string script = hfget_path();
+     if (script.empty()) {
+@@ -137,7 +175,7 @@ bool resolve_hf_model(Config& c) {
+     }
+     RAD_INFO("model: %s is not a path here; fetching it as a Hugging Face repo into %s",
+              repo.c_str(), dest.c_str());
+-    const int rc = run_hfget(script, repo, dest, c.model_revision);
++    const int rc = run_hfget(script, repo, dest, c.model_revision, c.model_file);
+     if (rc != 0) {
+         if (rc == 3 && cached) {
+             RAD_WARN("model: %s could not be checked for changes (hfget.sh, above); serving the "
+@@ -149,7 +187,8 @@ bool resolve_hf_model(Config& c) {
+         }
+     }
+     std::string why;
+-    const std::string path = hf_served_path(dest, &why);
++    const std::string path = c.model_file.empty() ? hf_served_path(dest, &why)
++                                                  : dest + "/" + c.model_file;
+     if (path.empty()) {
+         RAD_ERR("--model %s: %s", repo.c_str(), why.c_str());
+         return false;
+diff --git a/core/hf_model.h b/core/hf_model.h
+index f225b4083d..bba1178065 100644
+--- a/core/hf_model.h
++++ b/core/hf_model.h
+@@ -3,9 +3,10 @@
+  *
+  * `model: StillDeadcode/minicpm5-2b-fp8` fetches the repo with scripts/hfget.sh into
+  * the download directory and serves what it fetched: the one container at the repo's top level,
+- * or the directory as a checkpoint when it holds none. Every start re-checks the hub, so a
+- * changed file is fetched again before bring-up; a start that cannot reach the hub serves the
+- * copy a complete earlier fetch left. */
++ * or the directory as a checkpoint when it holds none. `model-file` fetches and serves one named
++ * file of the repo instead. Every start re-checks the hub, so a changed file is fetched again
++ * before bring-up; a start that cannot reach the hub serves the copy a complete earlier fetch
++ * left. */
+ #pragma once
+ 
+ #include "rad_core.h"
+@@ -27,8 +28,8 @@ std::string hf_default_download_dir();
+  * checkpoint) when it holds none. Several containers are ambiguous: empty, and *why names them. */
+ std::string hf_served_path(const std::string& dir, std::string* why);
+ 
+-/* If c.model is a repo id, fetch it and point c.model at what to serve. False after an error has
+- * been logged. */
++/* If c.model is a repo id, fetch it (or only c.model_file) and point c.model at what to serve.
++ * False after an error has been logged. */
+ bool resolve_hf_model(Config& c);
+ 
+ }  /* namespace rad */
+diff --git a/core/rad_core.h b/core/rad_core.h
+index b0cbe387eb..d628e03a70 100644
+--- a/core/rad_core.h
++++ b/core/rad_core.h
+@@ -861,6 +861,8 @@ bool    reply_policy() const {
+     std::string download_dir;          /* where a repo id is fetched to; empty = the XDG cache */
+     std::string model_revision;        /* --model-revision: the hub revision a repo id fetches;
+                                           empty = the repo's moving default branch */
++    std::string model_file;            /* --model-file: the one repo file a repo id fetches and
++                                          serves; empty = the whole repo */
+     std::string radiance_home;
+     std::vector<std::string> kernel_hierarchy;   /* ordered; first wins */
+ 
+diff --git a/docs/GUIDE.md b/docs/GUIDE.md
+index e54b6e4518..0c2b9cf1bd 100644
+--- a/docs/GUIDE.md
++++ b/docs/GUIDE.md
+@@ -377,7 +377,8 @@ ### 3.1 Download a checkpoint
+ The server runs the same script (installed in `libexec/radiance/`) into
+ `<server.download-dir>/<owner>/<name>` before bring-up, then serves the one `.rad` at the repo's top level,
+ or the directory as a checkpoint (§3.4) when it holds none. A repo with several containers is
+-refused, naming them; pass the file. Every start checks the hub and fetches what changed. A start that
++refused, naming them; name the one to serve with `model-file`, which fetches only that file, as
++llama.cpp's `--hf-file` does. Every start checks the hub and fetches what changed. A start that
+ cannot read the listing, or whose update does not fit on disk, serves the copy a complete earlier
+ fetch left and says so; a transfer that fails part-way stops startup. A path that exists is always a
+ path, and a name ending in `.rad`, `.safetensors`, `.gguf` or `.json` is never looked up.
+@@ -2367,6 +2368,7 @@ ### 4.11 Every key
+ | `model: PATH` | required: the `.rad` container, a checkpoint served as it stands (§3.4), or a Hugging Face repo id fetched before startup (§3.1) |
+ | `server.download-dir: DIR` | where a repo id is fetched to. Default `$XDG_CACHE_HOME/radiance/hf`, else `~/.cache/radiance/hf` |
+ | `model-revision: REV` | the hub revision a repo id is fetched at: a branch, tag, full commit sha or `refs/pr/N`. Default the repo's moving `main` branch; a deployment that must not restart onto weights nobody reviewed should name a tag or a sha (§3.1) |
++| `model-file: FILE` | the one file of a repo id to fetch and serve, a path inside the repo, e.g. `inkling2-mini-abl-i58a05.rad`. Default the whole repo and its one top-level `.rad` (§3.1) |
+ | `control-vector: off\|on\|disabled` | `disabled` (and the key unset) loads nothing, declares no projection op and refuses a request that asks; `off` loads the vector found for this model and starts requests off; `on` starts them on. Refused at startup when the model's plugin does not apply control vectors or no compatible file is found (§4.10) |
+ | `server.radiance-home: DIRS` | where `kernels/`, `architectures/` and `quantizers/` live; homes separated by `:` are searched in order, the first winning (§1.5) |
+ | `server.kernels: LIST` | the kernel libraries to use, separated by `,` or `:`, first wins; a library not named is not loaded. Default: every library found |
+diff --git a/scripts/hfget.sh b/scripts/hfget.sh
+index 8c65e4934c..ca3e7256df 100755
+--- a/scripts/hfget.sh
++++ b/scripts/hfget.sh
+@@ -4,7 +4,9 @@
+ # The engine and its tooling do not depend on Python, so `huggingface-cli` is not assumed. The API
+ # returns a JSON file listing and every file has a stable resolve/ URL.
+ #
+-#   scripts/hfget.sh <repo-id> [dest-dir] [revision]
++#   scripts/hfget.sh <repo-id> [dest-dir] [revision] [file]
++#
++# A file argument fetches that one path of the repo, and the manifest then records only it.
+ #
+ # Set HF_TOKEN for a gated or private repo. Re-running resumes: a file whose local size matches the
+ # listing is skipped and a short one is continued with `curl -C -`.
+@@ -95,9 +97,10 @@
+ 
+ # ---- parent ------------------------------------------------------------------------------------
+ repo=$1
+-[ -n "$repo" ] || { echo "usage: hfget.sh <repo-id> [dest-dir] [revision]" >&2; exit 2; }
++[ -n "$repo" ] || { echo "usage: hfget.sh <repo-id> [dest-dir] [revision] [file]" >&2; exit 2; }
+ dest=${2:-$HOME/models/$repo}
+ rev=${3:-main}
++only=${4:-}
+ jobs=${HFGET_JOBS:-4}
+ command -v jq >/dev/null || { echo "hfget: jq is required" >&2; exit 2; }
+ command -v curl >/dev/null || { echo "hfget: curl is required" >&2; exit 2; }
+@@ -147,13 +150,19 @@
+ [ -n "$bad" ] && { echo "hfget: the listing names '$bad', which does not land inside the destination" >&2; exit 1; }
+ have_st=$(printf '%s' "$listing" | jq '[.[] | select(.path | endswith(".safetensors"))] | length')
+ sel='.[] | select(.type == "file")'
+-[ "$have_st" -gt 0 ] && sel="$sel"' | select((.path | test("\\.(bin|msgpack|h5|onnx|onnx_data|gguf)$") or test("(^|/)(pytorch_model|consolidated)[^/]*\\.pth$")) | not)'
++if [ -n "$only" ]; then
++    sel="$sel"' | select(.path == $only)'
++    have_st=0
++elif [ "$have_st" -gt 0 ]; then
++    sel="$sel"' | select((.path | test("\\.(bin|msgpack|h5|onnx|onnx_data|gguf)$") or test("(^|/)(pytorch_model|consolidated)[^/]*\\.pth$")) | not)'
++fi
+ 
+ list=$(mktemp "${TMPDIR:-/tmp}/hfget.XXXXXX")
+ trap 'rm -f "$list" "$dest/.hfget-manifest.tmp"' EXIT INT TERM
+-printf '%s' "$listing" | jq -r "$sel"' | "\(.size)\t\(.lfs.oid // "")\t\(.path)"' > "$list"
++printf '%s' "$listing" | jq -r --arg only "$only" "$sel"' | "\(.size)\t\(.lfs.oid // "")\t\(.path)"' > "$list"
+ 
+ n=$(wc -l < "$list")
++[ -n "$only" ] && [ "$n" = 0 ] && { echo "hfget: $repo@$rev has no file '$only'" >&2; exit 1; }
+ [ "$n" -gt 0 ] || { echo "hfget: the listing has no files" >&2; exit 3; }
+ need=$(awk -F'\t' '{s += $1} END {printf "%.1f", s / 1073741824}' "$list")
+ mkdir -p "$dest"

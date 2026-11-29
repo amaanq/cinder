@@ -75,6 +75,9 @@ in
   };
 
   config = mkIf cfg.enable {
+    # The service user has no home, so a `model: owner/name` would have no cache to fetch into.
+    services.radiance.settings.server.download-dir = lib.mkDefault "/var/lib/radiance/hf";
+
     assertions = [
       {
         assertion = cfg.settings ? models && cfg.settings.models != { };
