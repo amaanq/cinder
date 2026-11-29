@@ -3994,7 +3994,7 @@ index 3eddc797c8..63923a7822 100644
      if (!b) return RAD_E_INVAL;
      return B(b)->declare_encoder(d);
 diff --git a/core/config.cpp b/core/config.cpp
-index 55ce8c58c3..868155337d 100644
+index 55ce8c58c3..6b96e79861 100644
 --- a/core/config.cpp
 +++ b/core/config.cpp
 @@ -35,10 +35,13 @@
@@ -4015,7 +4015,7 @@ index 55ce8c58c3..868155337d 100644
      draft_window_name(kDraftWindowDefault);
  
  static const Flag g_flags[] = {
-@@ -260,6 +263,20 @@
+@@ -260,6 +263,21 @@
      "                                    N reasoning tokens the reasoning block is closed and the answer follows,\n"
      "                                    so a client's max_tokens is not spent on reasoning alone. Unset is no\n"
      "                                    limit. Needs a reasoning block that ends in one token, as </think> is" },
@@ -4029,14 +4029,15 @@ index 55ce8c58c3..868155337d 100644
 +    "                                    early enough to leave N of max_tokens to the answer" },
 +    { "--loop-guard",         "N",      "default loop_guard for chat: an n-gram of N tokens seen 3 times equally\n"
 +    "                                    spaced in the reasoning bans its next token once, and a second loop\n"
-+    "                                    closes the block.\n"
++    "                                    closes the block. In the answer, 2048 tokens in a row of such a\n"
++    "                                    loop end the reply with finish_reason \"length\".\n"
 +    "                                    0 is off (default)" },
 +    { "--answer-max-after-close", "N",  "default answer_max_after_close for chat: a reply whose reasoning the budget or\n"
 +    "                                    the loop guard closed ends with finish_reason \"length\" N tokens later" },
      { "--typical-p",          "F",      "default typical_p, (0, 1]. This flag and the eleven below set the default\n"
      "                                    for requests that do not name the field; a request that names it wins" },
      { "--presence-penalty",   "F",      "default presence_penalty, [-2, 2]" },
-@@ -313,6 +330,10 @@
+@@ -313,6 +331,10 @@
      { "--image-tokens",       "N",      "a token-budget processor's image budget (Gemma 4: 70, 140, 280, 560, 1120,\n"
      "                                    which a request's `image_tokens` overrides; GLM-5.3: the most tokens an\n"
      "                                    image becomes, at most --mm-max-patches / 4; default the container's)" },
@@ -4047,7 +4048,7 @@ index 55ce8c58c3..868155337d 100644
      { "--max-source-pixels",  "N",      "the largest image or video frame the decoder accepts, before any resize\n"
      "                                    (default 67108864). The media flags above default to what the container\n"
      "                                    states, and do nothing for a model that takes no media" },
-@@ -857,10 +878,15 @@ int config_parse(int argc, char** argv, Config* c) {
+@@ -857,10 +879,15 @@ int config_parse(int argc, char** argv, Config* c) {
          else if (S("--spec-ngram-max"))        { if (!num(1, 15, &c->spec_ngram_max)) return RAD_E_INVAL; }
          else if (S("--draft-window")) {
              if (!(v = need(i))) return RAD_E_INVAL;
@@ -4065,7 +4066,7 @@ index 55ce8c58c3..868155337d 100644
                  return RAD_E_INVAL;
              }
          }
-@@ -1007,6 +1033,27 @@ int config_parse(int argc, char** argv, Config* c) {
+@@ -1007,6 +1034,27 @@ int config_parse(int argc, char** argv, Config* c) {
                  c->*f.m = (float)d;
              }
          }
@@ -4093,7 +4094,7 @@ index 55ce8c58c3..868155337d 100644
          else if (S("--repeat-last-n") || S("--dry-allowed-length") || S("--dry-penalty-last-n")) {
              if (!(v = need(i))) return RAD_E_INVAL;
              const char* field = S("--repeat-last-n") ? "repeat_last_n"
-@@ -1100,6 +1147,12 @@ int config_parse(int argc, char** argv, Config* c) {
+@@ -1100,6 +1148,12 @@ int config_parse(int argc, char** argv, Config* c) {
              if (!(d > 0.0)) { RAD_ERR("--video-fps must be > 0, not '%s'", v); return RAD_E_INVAL; }
              c->video_fps = d;
          }
@@ -4106,7 +4107,7 @@ index 55ce8c58c3..868155337d 100644
          else if (S("--image-tokens")) {
              if (!(v = need(i))) return RAD_E_INVAL;
              int64_t n = 0;
-@@ -1488,7 +1541,9 @@ std::string joined(const std::map<std::string, std::string>& m, const char* sep)
+@@ -1488,7 +1542,9 @@ std::string joined(const std::map<std::string, std::string>& m, const char* sep)
            return c.spec_ngram > 0 ? num(c.spec_ngram) : std::string("0 (off)"); } },
      { "--spec-ngram-min",     [](const Config& c) { return num(c.spec_ngram_min); } },
      { "--spec-ngram-max",     [](const Config& c) { return num(c.spec_ngram_max); } },
@@ -4117,7 +4118,7 @@ index 55ce8c58c3..868155337d 100644
      { "--draft-short-from",   [](const Config& c) {
            return c.draft_short_from < 0 ? std::string("auto")
                 : c.draft_short_from > 0 ? num(c.draft_short_from) : std::string("0 (never)"); } },
-@@ -1538,6 +1593,15 @@ std::string joined(const std::map<std::string, std::string>& m, const char* sep)
+@@ -1538,6 +1594,15 @@ std::string joined(const std::map<std::string, std::string>& m, const char* sep)
                       : std::string("the request default"); } },
      { "--xtc-probability",    [](const Config& c) { return opt(c.sample_xtc_probability, "the request default"); } },
      { "--xtc-threshold",      [](const Config& c) { return opt(c.sample_xtc_threshold, "the request default"); } },
@@ -4133,7 +4134,7 @@ index 55ce8c58c3..868155337d 100644
      { "--default-max-tokens", [](const Config& c) {
            return c.default_max_tokens > 0 ? num(c.default_max_tokens)
                                            : std::string("auto (what the context leaves after the prompt)"); } },
-@@ -1571,6 +1635,7 @@ std::string joined(const std::map<std::string, std::string>& m, const char* sep)
+@@ -1571,6 +1636,7 @@ std::string joined(const std::map<std::string, std::string>& m, const char* sep)
      { "--video-max-frames",   [](const Config& c) { return opt(c.video_max_frames, "the container's"); } },
      { "--video-max-frame-tokens", [](const Config& c) { return opt(c.video_max_frame_tokens, "the container's"); } },
      { "--image-tokens",       [](const Config& c) { return opt(c.image_tokens, "the container's"); } },
@@ -5326,7 +5327,7 @@ index 0ab6050c9a..addf31b14f 100644
      /* Lfm2's markers: <|img_thumbnail|>, and <|img_row_R_col_C|> at (R-1) * max_tiles + C-1. */
      int32_t              tok_thumbnail_ = -1;
 diff --git a/core/rad_core.h b/core/rad_core.h
-index 33e03c094e..cc8eec3267 100644
+index 33e03c094e..b0cbe387eb 100644
 --- a/core/rad_core.h
 +++ b/core/rad_core.h
 @@ -135,9 +135,16 @@ const char* table_placement_name(TablePlacement p);
@@ -5422,8 +5423,8 @@ index 33e03c094e..cc8eec3267 100644
 +     * budget's position on, the cue's text, then `reasoning.close`, then `reasoning.lead`.
 +     * `answer_reserve` (-1: none) lowers `thinking_budget` so the block leaves that many of
 +     * max_tokens to the answer. `loop_guard` (0: off) is the n-gram length the loop guard
-+     * watches the block for. `answer_after_close` (-1: none) ends the reply with "length" that
-+     * many tokens after a close the budget or the loop guard forced. */
++     * watches the block and the answer for. `answer_after_close` (-1: none) ends the reply with
++     * "length" that many tokens after a close the budget or the loop guard forced. */
 +    float   answer_temp = -1.0f;
 +    float   answer_top_p = -1.0f;
 +    std::string reasoning_cue;
@@ -5474,10 +5475,10 @@ index 33e03c094e..cc8eec3267 100644
                 video_fps || video_min_frames || video_max_frames || video_max_frame_tokens ||
 diff --git a/core/sample/reply_walk.h b/core/sample/reply_walk.h
 new file mode 100644
-index 0000000000..89e2575c15
+index 0000000000..3c17f18a05
 --- /dev/null
 +++ b/core/sample/reply_walk.h
-@@ -0,0 +1,176 @@ LoopSeen get(uint64_t h) const {
+@@ -0,0 +1,198 @@ LoopSeen get(uint64_t h) const {
 +/* reply_walk.h -- the chat reply policy (SamplingParams::answer_temp and on), token by token.
 + *
 + * Where a reply stands decides how its next position is sampled: inside the reasoning block at
@@ -5492,6 +5493,11 @@ index 0000000000..89e2575c15
 + * starts the close sequence, as the budget does. Equal spacing, not a count: on Inkling 2's
 + * temperature-1 coding replies an n-gram of 12 seen three times anywhere fires in 23 of 40 solved
 + * replies, equal spacing in 3 of 40, each once; a greedy loop fires it hundreds of times.
++ *
++ * The answer is only watched, never steered. A ban there would corrupt output that repeats on
++ * purpose, like a table of zeros or six identical test bodies. kAnswerLoopRun answer tokens in a
++ * row whose n-gram is periodic end the reply with "length". An abliterated Inkling 2 at answer
++ * temp 0.2 looped to a 64000-token max_tokens twice on 2026-11-28.
 + */
 +#pragma once
 +#include "../rad_core.h"
@@ -5506,6 +5512,7 @@ index 0000000000..89e2575c15
 +
 +constexpr int   kLoopMaxN    = 64;
 +constexpr float kLoopBoost   = 0.3f;
++constexpr int   kAnswerLoopRun = 2048;
 +
 +/* An n-gram's latest two occurrences, by the block position of their last token. */
 +struct LoopSeen {
@@ -5548,7 +5555,7 @@ index 0000000000..89e2575c15
 +};
 +
 +struct ReplyWalk {
-+    enum Event : uint8_t { None, LoopBan, LoopClose, BudgetClose };
++    enum Event : uint8_t { None, LoopBan, LoopClose, BudgetClose, AnswerEnd };
 +
 +    ReasoningCount think;
 +    int32_t  closing = -1;      /* the close sequence's next index while it is forced, else -1 */
@@ -5557,10 +5564,12 @@ index 0000000000..89e2575c15
 +    int32_t  boost = 0;         /* positions left at the raised temperature */
 +    int32_t  cool = 0;          /* positions before the guard may fire again */
 +    uint8_t  fired = 0;
++    int64_t  answer_len = 0;    /* answer tokens pushed */
++    int32_t  answer_run = 0;    /* answer tokens in a row whose n-gram was periodic */
 +    bool     forced = false;    /* a close sequence ran to its end */
 +    Event    event = None;      /* what the last push started */
 +    bool     have_prev = false;
-+    uint64_t prev_h = 0;        /* the n-gram ending at the previous body token */
++    uint64_t prev_h = 0;        /* the n-gram ending at the previous watched token */
 +    int32_t  ring[kLoopMaxN] = {};
 +
 +    static int32_t close_len(const SamplingParams& sp) {
@@ -5582,6 +5591,7 @@ index 0000000000..89e2575c15
 +    void push(const SamplingParams& sp, LoopCounts& counts, int32_t tok) {
 +        event = None;
 +        const bool was_inside = think.inside();
++        const bool was_answering = answering();
 +        think.push(sp.reasoning, tok);
 +        ban_open = false;
 +        ban_tok = -1;
@@ -5596,40 +5606,27 @@ index 0000000000..89e2575c15
 +        }
 +        if (boost > 0) --boost;
 +        if (cool > 0) --cool;
++        if (!was_answering && answering()) have_prev = false;
 +
 +        const int n = sp.loop_guard;
++        int32_t again = -1;
 +        if (n > 0 && was_inside && think.inside()) {
-+            const int64_t at = think.body - 1;
-+            ring[at % kLoopMaxN] = tok;
-+            if (think.body >= n) {
-+                uint64_t h = 0x9e3779b97f4a7c15ull;
-+                for (int64_t i = at - n + 1; i <= at; ++i)
-+                    h = (h ^ (uint32_t)ring[i % kLoopMaxN]) * 0x100000001b3ull;
-+                if (have_prev) {
-+                    LoopSeen p = counts.get(prev_h);
-+                    p.next = tok;
-+                    counts.put(prev_h, p);
++            if (repeats(counts, n, think.body - 1, 0x9e3779b97f4a7c15ull, tok, &again) &&
++                cool == 0 && closing < 0) {
++                if (fired == 0) {
++                    ban_tok = again;
++                    boost = cool = n;
++                    event = LoopBan;
++                } else {
++                    closing = 0;
++                    event = LoopClose;
 +                }
-+                LoopSeen s = counts.get(h);
-+                const bool periodic = s.prev >= 0 && at - s.last == s.last - s.prev;
-+                const int32_t again = s.next;
-+                s.prev = s.last;
-+                s.last = at;
-+                counts.put(h, s);
-+                prev_h = h;
-+                have_prev = true;
-+                if (periodic && cool == 0 && closing < 0) {
-+                    if (fired == 0) {
-+                        ban_tok = again;
-+                        boost = cool = n;
-+                        event = LoopBan;
-+                    } else {
-+                        closing = 0;
-+                        event = LoopClose;
-+                    }
-+                    ++fired;
-+                }
++                ++fired;
 +            }
++        } else if (n > 0 && was_answering) {
++            answer_run = repeats(counts, n, answer_len++, 0xc2b2ae3d27d4eb4full, tok, &again)
++                       ? answer_run + 1 : 0;
++            if (answer_run == kAnswerLoopRun) event = AnswerEnd;
 +        }
 +        settle(sp);
 +    }
@@ -5644,6 +5641,32 @@ index 0000000000..89e2575c15
 +    }
 +
 +private:
++    /* Records `tok` at phase position `at` and reports whether the n-gram it ends has its last
++     * three occurrences equally spaced, with the token that followed the previous one. The seed
++     * keeps the block's n-grams and the answer's apart in `counts`. */
++    bool repeats(LoopCounts& counts, int n, int64_t at, uint64_t seed, int32_t tok,
++                 int32_t* again) {
++        ring[at % kLoopMaxN] = tok;
++        if (at + 1 < n) return false;
++        uint64_t h = seed;
++        for (int64_t i = at - n + 1; i <= at; ++i)
++            h = (h ^ (uint32_t)ring[i % kLoopMaxN]) * 0x100000001b3ull;
++        if (have_prev) {
++            LoopSeen p = counts.get(prev_h);
++            p.next = tok;
++            counts.put(prev_h, p);
++        }
++        LoopSeen s = counts.get(h);
++        const bool periodic = s.prev >= 0 && at - s.last == s.last - s.prev;
++        *again = s.next;
++        s.prev = s.last;
++        s.last = at;
++        counts.put(h, s);
++        prev_h = h;
++        have_prev = true;
++        return periodic;
++    }
++
 +    void settle(const SamplingParams& sp) {
 +        if (closing < 0 && think.inside() && sp.thinking_budget >= 0 &&
 +            think.body >= sp.thinking_budget) {
@@ -5655,7 +5678,7 @@ index 0000000000..89e2575c15
 +
 +}  /* namespace rad */
 diff --git a/core/sample/sampler.cpp b/core/sample/sampler.cpp
-index 0e2f701da7..25cd1774e6 100644
+index 0e2f701da7..149b15e2a9 100644
 --- a/core/sample/sampler.cpp
 +++ b/core/sample/sampler.cpp
 @@ -532,23 +532,32 @@ int Sampler::check_request(const SamplingParams& sp, std::string* why) const {
@@ -5707,7 +5730,7 @@ index 0e2f701da7..25cd1774e6 100644
      seqs_[req_id] = std::move(st);
      return RAD_OK;
  }
-@@ -776,20 +785,32 @@ int Sampler::build_step(const std::vector<Request*>& reqs, int64_t step) {
+@@ -776,20 +785,36 @@ int Sampler::build_step(const std::vector<Request*>& reqs, int64_t step) {
          if (walk) gr->push_state();
          bool dead = false;
  
@@ -5738,12 +5761,16 @@ index 0e2f701da7..25cd1774e6 100644
 +                st->walk.push(sp, counts, r->output[st->walk_seen]);
 +                if (st->walk.forced && st->answer_cap < 0 && sp.answer_after_close >= 0)
 +                    st->answer_cap = (int64_t)st->walk_seen + 1 + sp.answer_after_close;
++                if (st->walk.event == ReplyWalk::AnswerEnd &&
++                    (st->answer_cap < 0 || st->answer_cap > n_out))
++                    st->answer_cap = n_out;
 +                if (cfg_.rank != 0 || st->walk.event == ReplyWalk::None) continue;
 +                const ReplyWalk& w = st->walk;
 +                RAD_INFO("sampler: request %llu at reply token %zu, %lld reasoning tokens: %s",
 +                         (unsigned long long)r->id, st->walk_seen + 1, (long long)w.think.body,
 +                         w.event == ReplyWalk::LoopBan     ? "loop guard bans the repeat"
 +                         : w.event == ReplyWalk::LoopClose ? "loop guard closes the reasoning"
++                         : w.event == ReplyWalk::AnswerEnd ? "loop guard ends the answer"
 +                                                           : "reasoning budget closes the block");
 +            }
          }
@@ -5753,7 +5780,7 @@ index 0e2f701da7..25cd1774e6 100644
  
          for (int k = 0; k < n_pos; ++k) {
              /* Row k's drafts before it: 0..k-1 on a chain, its ancestors (root first) on a tree. */
-@@ -815,12 +836,15 @@ int Sampler::build_step(const std::vector<Request*>& reqs, int64_t step) {
+@@ -815,12 +840,15 @@ int Sampler::build_step(const std::vector<Request*>& reqs, int64_t step) {
                  for (int32_t t = 0; t < dk && !row_dead; ++t)
                      row_dead = gr->accept_token(anc[t]) < 0;
              }
@@ -5774,7 +5801,7 @@ index 0e2f701da7..25cd1774e6 100644
              const int64_t row = n_seq_++;
              /* Row k verifies draft k against the state its round left. A row with no bound state
               * (the bonus row, a greedy row, an uncoupled step) gets a zeroed one, and the verify
-@@ -828,7 +852,8 @@ int Sampler::build_step(const std::vector<Request*>& reqs, int64_t step) {
+@@ -828,7 +856,8 @@ int Sampler::build_step(const std::vector<Request*>& reqs, int64_t step) {
              if (couple_) {
                  couple_stage_[row] = RadMtpCoupleState{};
                  const auto sit = seqs_.find(r->id);
@@ -5784,7 +5811,7 @@ index 0e2f701da7..25cd1774e6 100644
                      k < sit->second.couple_n) {
                      const RadMtpCoupleState& c = sit->second.couple[k];
                      /* Same request and seed, this row's round, position and proposed token
-@@ -856,8 +881,8 @@ int Sampler::build_step(const std::vector<Request*>& reqs, int64_t step) {
+@@ -856,8 +885,8 @@ int Sampler::build_step(const std::vector<Request*>& reqs, int64_t step) {
               * length, hence a coordinate, hence the target's draw there. */
              p.pos = (uint64_t)(n_out + dk);
  
@@ -5795,7 +5822,7 @@ index 0e2f701da7..25cd1774e6 100644
              p.min_p       = sp.min_p;
              p.typical_p   = sp.typical_p;
              p.rep_penalty = sp.rep_penalty;
-@@ -903,7 +928,7 @@ int Sampler::build_step(const std::vector<Request*>& reqs, int64_t step) {
+@@ -903,7 +932,7 @@ int Sampler::build_step(const std::vector<Request*>& reqs, int64_t step) {
               * Such a row does not carry RAD_SP_GREEDY: candidate stages skip flagged rows, so the
               * pick does not overwrite the argmax's token. */
              const bool want_lp = sp.n_probs >= 0;
@@ -5804,7 +5831,7 @@ index 0e2f701da7..25cd1774e6 100644
                  if (vocab_parallel() || want_lp) p.top_k = 1;
                  else                             p.flags |= RAD_SP_GREEDY;
              }
-@@ -912,10 +937,10 @@ int Sampler::build_step(const std::vector<Request*>& reqs, int64_t step) {
+@@ -912,10 +941,10 @@ int Sampler::build_step(const std::vector<Request*>& reqs, int64_t step) {
              /* Temperature last: the row's temperature goes in the late row and 1 (skipped) in the
               * early one; otherwise the reverse. Every row gets a late row, because the late stage
               * is issued over the whole batch. */
@@ -5817,7 +5844,7 @@ index 0e2f701da7..25cd1774e6 100644
              if (late) {
                  p.temp = 1.0f;
                  any_late_ = true;
-@@ -1027,8 +1052,12 @@ int Sampler::build_step(const std::vector<Request*>& reqs, int64_t step) {
+@@ -1027,8 +1056,12 @@ int Sampler::build_step(const std::vector<Request*>& reqs, int64_t step) {
              }
              if (pushed) RAD_TRY(gr->rollback());   /* back to the committed state for the next row */
  
@@ -5832,7 +5859,7 @@ index 0e2f701da7..25cd1774e6 100644
              if (!sp.suppress_tokens.empty()) suppress(p, row, sp.suppress_tokens);
  
              if (want_lp) {
-@@ -1066,17 +1095,22 @@ int Sampler::build_step(const std::vector<Request*>& reqs, int64_t step) {
+@@ -1066,17 +1099,22 @@ int Sampler::build_step(const std::vector<Request*>& reqs, int64_t step) {
      return RAD_OK;
  }
  
@@ -5861,7 +5888,7 @@ index 0e2f701da7..25cd1774e6 100644
          if (!admitted) return;
      }
 diff --git a/core/sample/sampler.h b/core/sample/sampler.h
-index 682cabb3d8..780fded697 100644
+index 682cabb3d8..5b833135ad 100644
 --- a/core/sample/sampler.h
 +++ b/core/sample/sampler.h
 @@ -82,6 +82,7 @@
@@ -5872,18 +5899,19 @@ index 682cabb3d8..780fded697 100644
  #include "vocab_view.h"
  
  #include <memory>
-@@ -164,6 +165,10 @@
+@@ -164,6 +165,11 @@
       * accepted, unconstraining the rest of the generation. The step loop checks this first. */
      bool has_request(uint64_t req_id) const;
  
 +    /* The output length a request may reach after a close its policy forced
-+     * (SamplingParams::answer_after_close), as of the last build_step; -1 for no limit. */
++     * (SamplingParams::answer_after_close) or a loop the guard ended in the answer, as of the
++     * last build_step; -1 for no limit. */
 +    int64_t answer_cap(uint64_t req_id) const;
 +
      /* Requests whose grammar reached a state admitting no token. Returned and cleared; the
       * caller cancels them. */
      std::vector<uint64_t> take_failed();
-@@ -261,10 +266,14 @@ bool vocab_parallel() const {
+@@ -261,10 +267,14 @@ bool vocab_parallel() const {
      struct SeqState {
          std::unique_ptr<GrammarBackend> grammar;
          DryBreakers                     dry;
@@ -5902,7 +5930,7 @@ index 682cabb3d8..780fded697 100644
          /* --draft-coupling: the linear draft's per-round states for the window the scheduler
           * published, bound by set_mtp_couple and consumed by build_step. `couple_n` is how many of
           * `couple` are live; 0 for a request whose drafts carry no coupled proposal. */
-@@ -272,10 +281,9 @@ bool vocab_parallel() const {
+@@ -272,10 +282,9 @@ bool vocab_parallel() const {
          int               couple_n = 0;
      };
  
@@ -7004,7 +7032,7 @@ index 0000000000..01aa12d182
 +blk.*.attn_output.weight         gptq  codes=u5 tcq=16 tcq_code=mad tcq_rows=256 group=128 scale=bf16 dyn=1 transform=fwht128 tcq_gain=1.2 damp=0.01 calib=$CALIB
 +output.weight                    rtn   codes=i8 group=128 scale=bf16 clamp=sym rule=search
 diff --git a/docs/GUIDE.md b/docs/GUIDE.md
-index 0b66e7f4ca..762c7137be 100644
+index 0b66e7f4ca..e54b6e4518 100644
 --- a/docs/GUIDE.md
 +++ b/docs/GUIDE.md
 @@ -548,6 +548,7 @@ # bf16 (6 GB, one card)
@@ -7114,7 +7142,7 @@ index 0b66e7f4ca..762c7137be 100644
  | `draft-model: PATH` | | not implemented: merge the drafter at convert time |
  
  **Server**
-@@ -2615,6 +2665,38 @@ ### 5.2 Chat
+@@ -2615,6 +2665,39 @@ ### 5.2 Chat
  block's end to be one token; otherwise the response has no `completion_tokens_details` and a budget
  is refused with a 400 that says why.
  
@@ -7140,9 +7168,10 @@ index 0b66e7f4ca..762c7137be 100644
 +  are equally spaced bans, once, the token that followed it before, and samples the next n
 +  positions at the larger of `temperature + 0.3` and 1. The second such loop closes the block as
 +  the budget does. It adds no repetition penalty. A plain count of three is not used: reasoning
-+  restates code and formulas, and on Inkling 2 that count fires in most solved replies. Each
-+  trigger and budget close is logged at info level as `sampler: request N at reply token T, R
-+  reasoning tokens: ...`.
++  restates code and formulas, and on Inkling 2 that count fires in most solved replies. In the
++  answer nothing is banned, since code and tables repeat on purpose. 2048 answer tokens in a row
++  whose n-gram is periodic end the reply with `finish_reason: "length"`. Each trigger and budget
++  close is logged at info level as `sampler: request N at reply token T, R reasoning tokens: ...`.
 +- `answer_max_after_close` ends a reply whose block the budget or the loop guard closed that many
 +  tokens after the close, with `finish_reason: "length"`. A model past its budget can keep
 +  reasoning in the answer (Inkling 2 writes it as code comments) until `max_tokens`. -1 is off.
@@ -7153,14 +7182,14 @@ index 0b66e7f4ca..762c7137be 100644
  ### 5.3 Streaming
  
  ```sh
-@@ -2990,6 +3072,11 @@ ### 5.7 Request fields
+@@ -2990,6 +3073,11 @@ ### 5.7 Request fields
  | `reasoning_format` | chat only, llama-server's: `none` keeps the reasoning in `content`; `auto` and `deepseek` split it into `reasoning_content` (and its alias `reasoning`), the default |
  | `reasoning_effort`, `enable_thinking`, `reasoning`, `thinking` | chat only. The levels are the template's (`capabilities.reasoning_efforts` on `/server_info`); `none` and `minimal` turn thinking off. `reasoning` is OpenRouter's object (`effort`, `enabled`, `max_tokens`; `exclude` is refused, never dropped) and `thinking` Anthropic's (`type`, `budget_tokens`) |
  | `thinking_token_budget`, `thinking_budget`, `thinking_budget_tokens`, `reasoning_budget_tokens`, `reasoning.max_tokens`, `thinking.budget_tokens` | chat only. ≥ 0: the reasoning tokens after which the block is closed (§5.2); -1 is none. Default `thinking-token-budget`, else none |
 +| `answer_temperature`, `answer_top_p` | chat only. Sampling after the reasoning block (§5.2); negative is the request's own. Default `answer-temperature`, `answer-top-p` |
 +| `reasoning_close_cue` | chat only. Text forced ahead of the block's end when it is closed (§5.2), at most 1024 bytes. Default `reasoning-close-cue`, else none |
 +| `answer_reserve_tokens` | chat only. ≥ 0: the budget leaves that many of `max_tokens` to the answer (§5.2); -1 is none. Default `answer-reserve-tokens` |
-+| `loop_guard` | chat only. An n-gram length up to 64 the loop guard watches the reasoning for (§5.2); 0 is off. Default `loop-guard` |
++| `loop_guard` | chat only. An n-gram length up to 64 the loop guard watches the reasoning and the answer for (§5.2); 0 is off. Default `loop-guard` |
 +| `answer_max_after_close` | chat only. ≥ 0: the answer tokens allowed after a forced close (§5.2); -1 is none. Default `answer-max-after-close` |
  | `preserve_thinking` | chat only. The chat template variable of that name, as llama.cpp maps it; Qwen3.6 and later keep earlier turns' reasoning in the prompt with it |
  | `response_format`, `json_schema` | chat only. `json_schema` is llama-server's shorthand: the schema itself. Mutually exclusive with `grammar` |
