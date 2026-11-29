@@ -13,6 +13,7 @@
   writeText,
   runCommand,
   llvmPackages,
+  bash,
   curl,
   jq,
   coreutils,
@@ -140,6 +141,7 @@ stdenv.mkDerivation {
   postInstall = ''
     sed -i '0,/^set -e$/s||set -e\nexport PATH=${
       lib.makeBinPath [
+        bash
         curl
         jq
         coreutils
