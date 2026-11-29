@@ -334,10 +334,10 @@ index 0000000000..9290faba72
 +rad_add_plugin(inkling2loop architectures SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/inkling2loop.cpp)
 diff --git a/arch/inkling2loop/dspark.h b/arch/inkling2loop/dspark.h
 new file mode 100644
-index 0000000000..08def24307
+index 0000000000..e53a833b7b
 --- /dev/null
 +++ b/arch/inkling2loop/dspark.h
-@@ -0,0 +1,973 @@ static int64_t slots_of(int64_t V, int world) {
+@@ -0,0 +1,986 @@ static int64_t short_rows(RadBuilder* b, Names& nm) {
 +/* inkling2loop/dspark.h -- the DSpark drafter Inkling 2 Mini ships beside its weights:
 + * `mtp.safetensors`, described by the config's `mtp_config`, which the checkpoint reader puts
 + * under `mtp.`.
@@ -469,10 +469,23 @@ index 0000000000..08def24307
 +    rad_weight w_fold = 0, w_fold_b = 0, w_fold_s = 0;
 +    /* RADIANCE_INKLING2_DSPARK_SHORT=N: the head and the walk read the first N rows of the
 +     * container's short tables, the head's rows of the kShort ids most often generated (ids in
-+     * `w_ids`), in place of the whole vocabulary. Verify still reads the whole head. */
++     * `w_ids`), in place of the whole vocabulary. Verify still reads the whole head. Unset, N is
++     * 32768 when the container holds the tables, the tp 2 best of 16K, 32K and 64K (+1.8 to
++     * 3.9%), and 0 otherwise. */
 +    static constexpr int64_t kShort = 65536;
 +    int64_t    short_n = 0;
 +    rad_weight w_head = 0, w_ids = 0;
++
++    static const char* short_tag() {
++        const char* const tag = std::getenv("RADIANCE_INKLING2_DSPARK_SHORT_TAG");
++        return tag ? tag : "2";
++    }
++
++    static int64_t short_rows(RadBuilder* b, Names& nm) {
++        if (const char* se = std::getenv("RADIANCE_INKLING2_DSPARK_SHORT")) return std::atoll(se);
++        RadEncoding e{};
++        return weight_enc(b, nm.f("dspark.short%s_ids", short_tag()), &e) ? 32768 : 0;
++    }
 +
 +    rad_op op_tap = 0, op_final_mix = 0, op_final_norm = 0;
 +    rad_op op_cmix[MAX_LAYERS + 1] = {}, op_ck[MAX_LAYERS] = {}, op_cv[MAX_LAYERS] = {};
@@ -634,7 +647,7 @@ index 0000000000..08def24307
 +    g.kv_dtype = rad_dtype_name(kd.dtype);
 +
 +    const int64_t qd = g.q_dim(), kvd = g.kv_dim(), F = g.n_ff, hd = g.head_dim;
-+    if (const char* se = std::getenv("RADIANCE_INKLING2_DSPARK_SHORT")) short_n = std::atoll(se);
++    short_n = short_rows(b, nm);
 +    if (short_n < 0 || short_n % 64 || short_n > kShort || short_n > t.n_head_vocab) {
 +        fprintf(stderr, "radiance: inkling2loop: RADIANCE_INKLING2_DSPARK_SHORT=%lld is not a "
 +                        "multiple of 64 up to %lld\n", (long long)short_n,
@@ -778,13 +791,13 @@ index 0000000000..08def24307
 +    RAD_ARCH_TRY(wt(&w_embed, nm.f("dspark.markov_embd.weight"), "markov_head.markov_w1.weight",
 +                    gm, {g.n_vocab_all, rank}, RAD_ACCESS_VOCAB));
 +    /* RADIANCE_INKLING2_DSPARK_SHORT_TAG names another set of short tables in one container. */
-+    const char* const tag = std::getenv("RADIANCE_INKLING2_DSPARK_SHORT_TAG");
++    const char* const tag = short_tag();
 +    char sw[64], sb[64], ss[64], sh[64], si[64];
-+    std::snprintf(sw, sizeof sw, "dspark.short%s_fold.weight", tag ? tag : "");
-+    std::snprintf(sb, sizeof sb, "dspark.short%s_fold.bias", tag ? tag : "");
-+    std::snprintf(ss, sizeof ss, "dspark.short%s_fold.scale", tag ? tag : "");
-+    std::snprintf(sh, sizeof sh, "dspark.short%s_output.weight", tag ? tag : "");
-+    std::snprintf(si, sizeof si, "dspark.short%s_ids", tag ? tag : "");
++    std::snprintf(sw, sizeof sw, "dspark.short%s_fold.weight", tag);
++    std::snprintf(sb, sizeof sb, "dspark.short%s_fold.bias", tag);
++    std::snprintf(ss, sizeof ss, "dspark.short%s_fold.scale", tag);
++    std::snprintf(sh, sizeof sh, "dspark.short%s_output.weight", tag);
++    std::snprintf(si, sizeof si, "dspark.short%s_ids", tag);
 +    const char* const fold_w = short_n ? sw : "dspark.markov_fold.weight";
 +    const char* const fold_bn = short_n ? sb : "dspark.markov_fold.bias";
 +    const char* const fold_sn = short_n ? ss : "dspark.markov_fold.scale";
@@ -1313,10 +1326,10 @@ index 0000000000..08def24307
 +#endif /* INKLING2LOOP_DSPARK_H */
 diff --git a/arch/inkling2loop/inkling2loop.cpp b/arch/inkling2loop/inkling2loop.cpp
 new file mode 100644
-index 0000000000..40d55de66c
+index 0000000000..23e1fd90a2
 --- /dev/null
 +++ b/arch/inkling2loop/inkling2loop.cpp
-@@ -0,0 +1,2127 @@ static bool tap_on() {
+@@ -0,0 +1,2129 @@ static bool tap_on() {
 +/* inkling2loop -- Thinking Machines' Inkling 2 Mini (`inkling2_loop`): bf16 weights, the experts
 + * in bf16 or as released, the attention's large linears and the lm_head in bf16 or quantised by
 + * a recipe.
@@ -1505,10 +1518,11 @@ index 0000000000..40d55de66c
 +    double  softcap = 0.0;
 +
 +    rad_kvgroup kv_local = 0, kv_global = 0, kv_conv = 0, kv_conv_x = 0;
-+    /* RADIANCE_INKLING2_SPARSE=TOKENS: the global layers' decode and verify steps attend to a
-+     * Quest selection of that many tokens of far pages (attn_paged_rel_sink_sparse) besides the
-+     * first page and the last RADIANCE_INKLING2_SPARSE_LAST (default 2048) tokens, from K boxes
-+     * of RADIANCE_INKLING2_SPARSE_PAGE (default 16) tokens kept in `kv_box`. Approximate. */
++    /* RADIANCE_INKLING2_SPARSE=TOKENS (default 16384, 0 for none): the global layers' decode and
++     * verify steps attend to a Quest selection of that many tokens of far pages
++     * (attn_paged_rel_sink_sparse) besides the first page and the last
++     * RADIANCE_INKLING2_SPARSE_LAST (default 2048) tokens, from K boxes of
++     * RADIANCE_INKLING2_SPARSE_PAGE (default 16) tokens kept in `kv_box`. Approximate. */
 +    rad_kvgroup kv_box = 0;
 +    int64_t sparse_budget = 0, sparse_last = 0, sparse_page = 0;
 +
@@ -1739,10 +1753,11 @@ index 0000000000..40d55de66c
 +    kd.window = 0;
 +    m.kv_global = rad_decl_kv_group(b, nm.f("kv_global"), &kd);
 +    g.kv_dtype = rad_dtype_name(kd.dtype);
-+    if (const char* sb = std::getenv("RADIANCE_INKLING2_SPARSE")) {
++    const char* const sb = std::getenv("RADIANCE_INKLING2_SPARSE");
++    if (!sb || std::atoll(sb)) {
 +        const char* sl = std::getenv("RADIANCE_INKLING2_SPARSE_LAST");
 +        const char* sp = std::getenv("RADIANCE_INKLING2_SPARSE_PAGE");
-+        m.sparse_budget = std::atoll(sb);
++        m.sparse_budget = sb ? std::atoll(sb) : 16384;
 +        m.sparse_last = sl ? std::atoll(sl) : 2048;
 +        m.sparse_page = sp ? std::atoll(sp) : 16;
 +        if (m.sparse_budget <= 0 || m.sparse_last < 0 || m.sparse_page < 16 || m.sparse_page % 16)
@@ -2786,7 +2801,7 @@ index 0000000000..40d55de66c
 +                           grp_model());
 +        if (!tr.tok) return RAD_E_INVAL;
 +        /* A drafter over its short tables reads no span of the whole head. */
-+        if (!std::getenv("RADIANCE_INKLING2_DSPARK_SHORT")) {
++        if (!Dspark::short_rows(b, nm)) {
 +            int64_t lo = 0, hi = 0;
 +            Dspark::span(head_all, g.rank, g.world, &lo, &hi);
 +            tr.lm_head = decl_view(b, nm.f("dspark.output.weight"), nm.f("output.weight"), nullptr,
