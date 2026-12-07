@@ -107,6 +107,7 @@ stdenv.mkDerivation {
     ./patches/inkling2loop.patch
     ./patches/hf-model-file.patch
     ./patches/fleet-cold-metadata.patch
+    ./patches/qwen4.patch
   ];
 
   nativeBuildInputs = [
